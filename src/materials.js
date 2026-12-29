@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 export const shared = { time: { value: 0 }, clay: { value: 0 } };
-const SIZE = { wall: 4, base: 4, block: 2.4, beam: 1.6, plank: 2.7, roof: 3.2, ground: 7 };
+const SIZE = { wall: 5.2, base: 5.2, block: 3, beam: 2, plank: 3.4, roof: 4.6, ground: 7 };
 const NOISE = `
 float h31(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
 float n3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);

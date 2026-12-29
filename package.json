@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/main.js --bundle --minify --format=esm --target=es2022 --outfile=app.js",
+    "build": "npm run iso && npm run muralla",
+    "iso": "esbuild src/main.js --bundle --minify --format=esm --target=es2022 --outfile=app.js",
+    "muralla": "esbuild muralla/src/main.js --bundle --minify --format=esm --target=es2022 --outfile=muralla/app.js",
     "textures": "python3 tools/textures.py && python3 tools/banners.py"
   },
   "devDependencies": { "esbuild": "^0.28.0", "three": "0.188.0" }

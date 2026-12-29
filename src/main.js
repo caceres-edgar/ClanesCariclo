@@ -16,11 +16,14 @@ async function start() {
   renderer.setScissorTest(true);
   const maxDpr = Math.min(devicePixelRatio, touch ? 1.6 : 2); let dpr = maxDpr;
 
-  const camera = new THREE.PerspectiveCamera(38, 1, .5, 900), HOME = new THREE.Vector3(-15, 5.2, 42), AIM = new THREE.Vector3(0, 8.9, 0);
-  camera.position.copy(HOME);
+  // Cámara isométrica: proyección ortográfica, a 45° y desde arriba.
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 400), AIM = new THREE.Vector3(0, 0, 0), ELEV = 47 * Math.PI / 180;
+  const orbit = (az, el = ELEV) => camera.position.setFromSphericalCoords(150, Math.PI / 2 - el, az).add(controls.target);
   const controls = new OrbitControls(camera, canvas);
-  controls.target.copy(AIM); controls.enableDamping = true; controls.dampingFactor = .07; controls.enablePan = false;
-  controls.minDistance = 11; controls.maxDistance = 58; controls.maxPolarAngle = 1.53; controls.minPolarAngle = .35; controls.autoRotateSpeed = .35; controls.rotateSpeed = .6;
+  controls.target.copy(AIM); orbit(Math.PI / 4); controls.enableDamping = true; controls.dampingFactor = .09; controls.rotateSpeed = .55; controls.zoomSpeed = 1.1;
+  controls.minZoom = .8; controls.maxZoom = 4.5; controls.minPolarAngle = .3; controls.maxPolarAngle = 1.2; controls.screenSpacePanning = false; controls.zoomToCursor = true;
+  controls.addEventListener('change', () => { const t = controls.target, d = t.clone(); t.x = Math.max(-20, Math.min(20, t.x)); t.z = Math.max(-20, Math.min(20, t.z)); t.y = AIM.y; camera.position.add(t.clone().sub(d)); });
+  let spin = null; const turn = () => { const az = spin ? spin.to : Math.round((controls.getAzimuthalAngle() - Math.PI / 4) / (Math.PI / 2)) * Math.PI / 2 + Math.PI / 4; spin = { from: controls.getAzimuthalAngle(), to: az + Math.PI / 2, el: Math.PI / 2 - controls.getPolarAngle(), t: 0 }; if (spin.to - spin.from > Math.PI * 1.5) spin.from += Math.PI * 2; };
 
   // Cada facción se carga por separado: primero la visible, luego el resto en segundo plano.
   const bar = $('#load i'), aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy()), pmrem = new THREE.PMREMGenerator(renderer);
@@ -52,7 +55,8 @@ async function start() {
     const f = FACTIONS[i]; document.body.classList.toggle('all', !f);
     root.style.setProperty('--ui', f ? f.ui : '#e9e2d2');
     if (f) { const n = $('#name'); n.textContent = f.name; $('#biome').textContent = f.biome; n.parentElement.classList.remove('in'); void n.offsetWidth; n.parentElement.classList.add('in'); }
-    document.title = f ? `${f.name} · Fortalezas de facción` : 'Fortalezas de facción';
+    document.title = f ? `${f.name} · Castillos de facción` : 'Castillos de facción';
+    $('#swap').href = 'muralla/index.html#' + (f ? f.id : 'todas');
     history.replaceState(null, '', '#' + (f ? f.id : 'todas')); layout();
   }
   tabs.sort((a, b) => a.dataset.f - b.dataset.f).forEach((t) => t.addEventListener('click', () => select(+t.dataset.f)));
@@ -77,21 +81,19 @@ async function start() {
     const c = cells[i], w = worlds[S.mode === ALL ? i : S.mode]; aim(c[2], c[3]); ptr.set((x - c[0]) / c[2] * 2 - 1, (y - c[1]) / c[3] * 2 - 1); ray.setFromCamera(ptr, camera);
     const h = ray.intersectObject(w.building, true)[0]; return !!h?.object.userData.door;
   };
-  const wake = () => { controls.autoRotate = false; clearTimeout(wake.t); wake.t = setTimeout(() => { controls.autoRotate = !calm && !params.has('still'); }, 14000); };
-  canvas.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; wake(); });
-  canvas.addEventListener('wheel', wake, { passive: true });
+  canvas.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; spin = null; });
+  $('#turn').addEventListener('click', turn);
   canvas.addEventListener('pointerup', (e) => { if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 6 && hit(e)) door(); down = null; });
   let hov = 0; canvas.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && !e.buttons && performance.now() - hov > 90) { hov = performance.now(); canvas.style.cursor = hit(e) ? 'pointer' : ''; } });
 
-  function aim(w, h) { // garantiza un ancho mínimo visible en pantallas verticales
-    const a = w / h, min = a < 1 ? 31 : 44, v = 2 * Math.atan(Math.tan(min * Math.PI / 360) / a) * 180 / Math.PI;
-    camera.aspect = a; camera.fov = Math.min(72, Math.max(37, v)); camera.updateProjectionMatrix();
+  function aim(w, h) { // encuadra el terreno completo en cualquier proporción
+    const a = w / h, H2 = Math.max(31, (a < 1 ? 31 : 41) / a);
+    camera.left = -H2 * a; camera.right = H2 * a; camera.top = H2; camera.bottom = -H2; camera.updateProjectionMatrix(); return H2;
   }
   function draw(w, c, clip) {
-    aim(c[2], c[3]); renderer.setViewport(...c); renderer.setScissor(...clip);
+    const H2 = aim(c[2], c[3]); renderer.setViewport(...c); renderer.setScissor(...clip);
     renderer.toneMappingExposure = w.f.exposure * (1 + S.night * .25);
-    const px = c[3] * dpr / (2 * Math.tan(camera.fov * Math.PI / 360)); for (const p of w.points) p.material.uniforms.px.value = px;
-    w.scene.fog.density = w.f.fog[1] * (S.clay > .5 ? .5 : 1);
+    const px = c[3] * dpr / (2 * H2) * camera.zoom; for (const p of w.points) p.material.uniforms.px.value = px;
     renderer.render(w.scene, camera);
   }
   const ease = (x) => x < .5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
@@ -108,6 +110,7 @@ async function start() {
     if (d0 !== S.door) worlds.forEach((w) => { if (w) w.sun.shadow.needsUpdate = true; });
     shared.clay.value = S.clay;
     active.forEach((w) => w.update(shared.time.value, S.night, S.clay, ease(S.door)));
+    if (spin) { spin.t = Math.min(1, spin.t + k / .7); orbit(spin.from + (spin.to - spin.from) * ease(spin.t), spin.el); if (spin.t === 1) spin = null; }
     controls.update(dt);
     if (S.mode === ALL) { renderer.setViewport(0, 0, W, H); renderer.setScissor(0, 0, W, H); renderer.setClearColor('#0d0c0b'); renderer.clear(); cells.forEach((c, i) => worlds[i] && draw(worlds[i], c, c)); }
     else if (S.wipe < 1) {
@@ -119,8 +122,8 @@ async function start() {
   }
   const h = location.hash.slice(1), i0 = h === 'todas' ? ALL : Math.max(0, FACTIONS.findIndex((f) => f.id === h));
   await select(i0, true); if (params.has('noche')) night(); if (params.has('modelo')) clay(); if (params.has('puerta')) door();
-  if (params.has('cam')) { const c = params.get('cam').split(',').map(Number); if (c.length === 3 && c.every(Number.isFinite)) camera.position.set(...c); }
-  requestAnimationFrame((t) => { last = t; frame(t); document.body.classList.add('ready'); if (!params.has('still')) wake(); });
+  if (params.has('zoom')) camera.zoom = Math.min(4.5, Math.max(.8, +params.get('zoom') || 1)); if (params.has('giro')) orbit((45 + (+params.get('giro') || 0)) * Math.PI / 180);
+  requestAnimationFrame((t) => { last = t; frame(t); document.body.classList.add('ready'); });
   if (!params.has('still')) for (let i = 0; i < ALL; i++) { await new Promise((r) => setTimeout(r, 700)); await ensure(i).catch(console.error); }
 }
 

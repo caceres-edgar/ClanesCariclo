@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Fortalezas de facción</title>
-<meta name="description" content="Mockup 3D interactivo: una misma fortaleza con las texturas de Silvanis, Borealis, Solaris e Ignis.">
+<title>Castillos de facción</title>
+<meta name="description" content="Mockup 3D interactivo: un mismo castillo isométrico con las texturas de Silvanis, Borealis, Solaris e Ignis.">
 <meta name="theme-color" content="#14110e">
 <link rel="icon" href="textures/borealis_emblem.webp">
 <link rel="preload" href="fonts/grenze-gotisch.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<canvas id="scene" aria-label="Fortaleza en 3D. Arrastra para girar y usa la rueda o pellizca para acercar."></canvas>
+<canvas id="scene" aria-label="Castillo isométrico en 3D. Arrastra para girar y usa la rueda o pellizca para acercar."></canvas>
 <div id="wipe" aria-hidden="true"></div>
 <nav aria-label="Facciones">
   <button data-f="0" aria-pressed="true"><img src="textures/silvanis_banner.webp" alt="" width="715" height="1098"><span>Silvanis</span></button>
@@ -21,14 +21,16 @@
 </nav>
 <header class="in"><h1 id="name">Silvanis</h1><p id="biome">Bosque</p></header>
 <div id="tags" aria-hidden="true"><b>Silvanis</b><b>Borealis</b><b>Solaris</b><b>Ignis</b></div>
+<a id="swap" href="muralla/index.html">Vista de la muralla</a>
 <div id="tools" role="group" aria-label="Vista">
   <button data-f="4" aria-pressed="false"><span>Ver las cuatro</span></button>
+  <button id="turn"><span>Girar 90°</span></button>
   <button id="door"><span>Abrir puerta</span></button>
   <button id="night"><span>Ver de noche</span></button>
   <button id="clay"><span>Sin texturas</span></button>
 </div>
-<div id="load" role="status"><p>Levantando las murallas</p><div><i></i></div></div>
-<noscript>Esta página necesita JavaScript para mostrar la fortaleza en 3D.</noscript>
+<div id="load" role="status"><p>Levantando el castillo</p><div><i></i></div></div>
+<noscript>Esta página necesita JavaScript para mostrar el castillo en 3D.</noscript>
 <script type="module" src="app.js"></script>
 </body>
 </html>
