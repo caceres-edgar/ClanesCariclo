@@ -1,0 +1,60 @@
+@font-face{font-family:"Grenze Gotisch";src:url(fonts/grenze-gotisch.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:Grenze;src:url(fonts/grenze-600.woff2) format("woff2");font-weight:600;font-display:swap}
+:root{--ui:#c9c184;--bone:#f3ecdc;--pitch:#14110e;color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:var(--pitch);color:var(--bone);font:600 18px/1.2 Grenze,Georgia,serif}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:focus-visible{outline:2px solid var(--bone);outline-offset:3px}
+#scene{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#scene:active{cursor:grabbing}
+#wipe{position:fixed;inset:0 auto 0 -2px;width:4px;background:var(--ui);opacity:0;pointer-events:none}
+
+nav{position:fixed;top:0;right:max(20px,env(safe-area-inset-right));display:flex;gap:6px;pointer-events:none}
+nav button{position:relative;width:92px;padding:0;pointer-events:auto;transform:translateY(-34px);transition:transform .5s cubic-bezier(.2,.9,.3,1.15)}
+nav img{display:block;width:100%;height:auto;filter:drop-shadow(0 6px 8px rgb(0 0 0/.45)) brightness(.72);transition:filter .3s;transform-origin:50% 0}
+nav span{position:absolute;left:50%;top:100%;transform:translate(-50%,-2px);text-shadow:0 1px 6px #000,0 0 2px #000;opacity:0;transition:opacity .25s}
+nav button:hover{transform:translateY(-20px)}
+nav button[aria-pressed=true]{transform:none}
+nav button:hover img,nav button[aria-pressed=true] img{filter:drop-shadow(0 8px 10px rgb(0 0 0/.5))}
+nav button:hover span,nav button:focus-visible span,nav button[aria-pressed=true] span{opacity:1}
+
+header{position:fixed;left:max(32px,env(safe-area-inset-left));bottom:max(28px,env(safe-area-inset-bottom));pointer-events:none;text-shadow:0 2px 18px rgb(0 0 0/.55),0 1px 3px rgb(0 0 0/.6)}
+h1{font:600 clamp(64px,11vw,148px)/.8 "Grenze Gotisch",Grenze,serif;letter-spacing:-.01em}
+header p{margin-top:.55em;font-size:clamp(20px,2vw,27px);text-shadow:0 1px 4px rgb(0 0 0/.9),0 0 14px rgb(0 0 0/.6)}
+header.in h1,header.in p{animation:rise .8s cubic-bezier(.2,.8,.2,1) both}
+header.in p{animation-delay:.12s}
+@keyframes rise{from{opacity:0;transform:translateY(24px)}}
+
+#tools{position:fixed;right:max(20px,env(safe-area-inset-right));bottom:max(24px,env(safe-area-inset-bottom));display:flex;gap:2px;background:rgb(20 17 14/.82);padding:4px;border-radius:4px}
+#tools button{min-height:44px;padding:0 16px;border-radius:2px;white-space:nowrap;transition:background .2s,color .2s}
+#tools button:hover{background:rgb(243 236 220/.12)}
+#tools button[aria-pressed=true],#tools .on{background:var(--ui);color:var(--pitch)}
+
+#tags{display:none}
+#tags b{position:fixed;font:600 clamp(26px,3vw,44px)/1 "Grenze Gotisch",serif;transform:translate(20px,calc(-100% - 16px));text-shadow:0 1px 10px rgb(0 0 0/.7),0 0 3px rgb(0 0 0/.5);pointer-events:none}
+.all #tags{display:block}
+.all header{display:none}
+.all nav button{transform:translateY(-78%)}
+.all nav button:hover{transform:translateY(-66%)}
+.all nav span{display:none}
+
+#load{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:20px;background:var(--pitch);font:500 32px/1.1 "Grenze Gotisch",serif;transition:opacity .9s,visibility 0s .9s;text-align:center;padding:24px}
+#load div{width:min(260px,60vw);height:3px;background:rgb(243 236 220/.18)}
+#load i{display:block;height:100%;background:var(--ui);transform:scaleX(0);transform-origin:0 0;transition:transform .3s}
+.ready #load{opacity:0;visibility:hidden}
+.failed #load div{display:none}
+
+@media (max-width:760px){
+  nav{left:0;right:0;justify-content:center;gap:4px}
+  nav button{width:21vw;max-width:96px;transform:translateY(-26px)}
+  nav button:hover{transform:translateY(-26px)}
+  header{left:20px;bottom:calc(max(12px,env(safe-area-inset-bottom)) + 112px)}
+  #tools{left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));display:grid;grid-template-columns:1fr 1fr}
+  #tools button{padding:0 8px}
+  .all nav button,.all nav button:hover{transform:translateY(-78%)}
+}
+@media (max-height:520px) and (min-width:761px){nav button{width:62px}h1{font-size:64px}header{bottom:20px;left:24px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+.busy{animation:busy .7s ease-in-out infinite alternate}
+@keyframes busy{to{opacity:.45}}

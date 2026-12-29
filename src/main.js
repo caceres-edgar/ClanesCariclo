@@ -1,0 +1,127 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { FACTIONS } from './factions.js';
+import { buildFortress } from './model.js';
+import { makeTextures, shared } from './materials.js';
+import { buildWorld } from './world.js';
+
+const $ = (s) => document.querySelector(s), root = document.documentElement;
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, touch = matchMedia('(pointer: coarse)').matches;
+const params = new URLSearchParams(location.search);
+
+async function start() {
+  const canvas = $('#scene');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.setScissorTest(true);
+  const maxDpr = Math.min(devicePixelRatio, touch ? 1.6 : 2); let dpr = maxDpr;
+
+  const camera = new THREE.PerspectiveCamera(38, 1, .5, 900), HOME = new THREE.Vector3(-15, 5.2, 42), AIM = new THREE.Vector3(0, 8.9, 0);
+  camera.position.copy(HOME);
+  const controls = new OrbitControls(camera, canvas);
+  controls.target.copy(AIM); controls.enableDamping = true; controls.dampingFactor = .07; controls.enablePan = false;
+  controls.minDistance = 11; controls.maxDistance = 58; controls.maxPolarAngle = 1.53; controls.minPolarAngle = .35; controls.autoRotateSpeed = .35; controls.rotateSpeed = .6;
+
+  // Cada facción se carga por separado: primero la visible, luego el resto en segundo plano.
+  const bar = $('#load i'), aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy()), pmrem = new THREE.PMREMGenerator(renderer);
+  const ALL = FACTIONS.length, worlds = Array(ALL).fill(null), pending = [], forts = {};
+  const build = async (i) => {
+    const f = FACTIONS[i], manager = new THREE.LoadingManager(); let failed = 0, tex;
+    manager.onProgress = (_, a, b) => { bar.style.transform = `scaleX(${a / b * .9})`; }; manager.onError = () => { failed++; };
+    await new Promise((r) => { manager.onLoad = r; tex = makeTextures(f, new THREE.TextureLoader(manager), aniso); });
+    if (failed) { pending[i] = null; throw new Error(`${failed} texturas no cargaron`); }
+    const w = buildWorld(f, forts[!!f.ruin] ??= buildFortress(!!f.ruin), tex, pmrem, 101 + i * 37);
+    w.update(0, 0, 0, 0); if (!params.has('still')) await renderer.compileAsync(w.scene, camera);
+    return (worlds[i] = w);
+  };
+  const ensure = (i) => (pending[i] ??= build(i));
+
+  const S = { mode: 0, prev: 0, wipe: 1, dir: 1, night: 0, clay: 0, door: 0, toNight: false, toClay: false, toDoor: false };
+  const tabs = [...document.querySelectorAll('[data-f]')]; let want = 0;
+  async function select(i, instant) {
+    want = i; if (i === S.mode && !instant) return;
+    const need = i === ALL ? FACTIONS.map((_, k) => k) : [i];
+    if (need.some((k) => !worlds[k])) {
+      tabs[i].classList.add('busy');
+      try { for (const k of need) await ensure(k); } catch (e) { if (instant) throw e; console.error(e); return; } finally { tabs[i].classList.remove('busy'); }
+      if (want !== i) return;
+    }
+    S.prev = S.mode; S.dir = i > S.mode ? 1 : -1; S.mode = i;
+    S.wipe = instant || calm || S.prev === ALL || i === ALL ? 1 : 0;
+    tabs.forEach((t) => t.setAttribute('aria-pressed', String(+t.dataset.f === i)));
+    const f = FACTIONS[i]; document.body.classList.toggle('all', !f);
+    root.style.setProperty('--ui', f ? f.ui : '#e9e2d2');
+    if (f) { const n = $('#name'); n.textContent = f.name; $('#biome').textContent = f.biome; n.parentElement.classList.remove('in'); void n.offsetWidth; n.parentElement.classList.add('in'); }
+    document.title = f ? `${f.name} · Fortalezas de facción` : 'Fortalezas de facción';
+    history.replaceState(null, '', '#' + (f ? f.id : 'todas')); layout();
+  }
+  tabs.sort((a, b) => a.dataset.f - b.dataset.f).forEach((t) => t.addEventListener('click', () => select(+t.dataset.f)));
+  const flip = (id, key, on, off) => { const b = $(id); const go = () => { S[key] = !S[key]; b.classList.toggle('on', S[key]); b.querySelector('span').textContent = S[key] ? on : off; if (key === 'toNight') document.body.classList.toggle('night', S[key]); }; b.addEventListener('click', go); return go; };
+  const door = flip('#door', 'toDoor', 'Cerrar puerta', 'Abrir puerta'), night = flip('#night', 'toNight', 'Ver de día', 'Ver de noche'), clay = flip('#clay', 'toClay', 'Con texturas', 'Sin texturas');
+  addEventListener('keydown', (e) => { if (e.ctrlKey || e.metaKey || e.altKey) return; const n = +e.key; if (n >= 1 && n <= ALL + 1) select(n - 1); });
+
+  let W = 1, H = 1, cells = [];
+  function layout() {
+    W = innerWidth; H = innerHeight; renderer.setPixelRatio(dpr); renderer.setSize(W, H, false);
+    if (S.mode !== ALL) cells = [[0, 0, W, H]];
+    else if (W > H) { const w = Math.floor(W / 2), h = Math.floor(H / 2); cells = [[0, H - h, w, h], [w + 2, H - h, W - w - 2, h], [0, 0, w, H - h - 2], [w + 2, 0, W - w - 2, H - h - 2]]; }
+    else { const h = Math.floor(($('#tools').getBoundingClientRect().top - 10) / 4); cells = [0, 1, 2, 3].map((i) => [0, H - (i + 1) * h, W, h - 2]); }
+    document.querySelectorAll('#tags b').forEach((b, i) => { const c = cells[i]; if (S.mode === ALL && c) { b.style.left = c[0] + 'px'; b.style.top = H - c[1] - 0 + 'px'; } });
+  }
+  addEventListener('resize', layout);
+
+  // clic en la puerta (sin arrastrar)
+  const ray = new THREE.Raycaster(), ptr = new THREE.Vector2(); let down = null;
+  const hit = (e) => {
+    const x = e.clientX, y = H - e.clientY, i = cells.findIndex((c) => x >= c[0] && x <= c[0] + c[2] && y >= c[1] && y <= c[1] + c[3]); if (i < 0) return false;
+    const c = cells[i], w = worlds[S.mode === ALL ? i : S.mode]; aim(c[2], c[3]); ptr.set((x - c[0]) / c[2] * 2 - 1, (y - c[1]) / c[3] * 2 - 1); ray.setFromCamera(ptr, camera);
+    const h = ray.intersectObject(w.building, true)[0]; return !!h?.object.userData.door;
+  };
+  const wake = () => { controls.autoRotate = false; clearTimeout(wake.t); wake.t = setTimeout(() => { controls.autoRotate = !calm && !params.has('still'); }, 14000); };
+  canvas.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; wake(); });
+  canvas.addEventListener('wheel', wake, { passive: true });
+  canvas.addEventListener('pointerup', (e) => { if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 6 && hit(e)) door(); down = null; });
+  let hov = 0; canvas.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && !e.buttons && performance.now() - hov > 90) { hov = performance.now(); canvas.style.cursor = hit(e) ? 'pointer' : ''; } });
+
+  function aim(w, h) { // garantiza un ancho mínimo visible en pantallas verticales
+    const a = w / h, min = a < 1 ? 31 : 44, v = 2 * Math.atan(Math.tan(min * Math.PI / 360) / a) * 180 / Math.PI;
+    camera.aspect = a; camera.fov = Math.min(72, Math.max(37, v)); camera.updateProjectionMatrix();
+  }
+  function draw(w, c, clip) {
+    aim(c[2], c[3]); renderer.setViewport(...c); renderer.setScissor(...clip);
+    renderer.toneMappingExposure = w.f.exposure * (1 + S.night * .25);
+    const px = c[3] * dpr / (2 * Math.tan(camera.fov * Math.PI / 360)); for (const p of w.points) p.material.uniforms.px.value = px;
+    w.scene.fog.density = w.f.fog[1] * (S.clay > .5 ? .5 : 1);
+    renderer.render(w.scene, camera);
+  }
+  const ease = (x) => x < .5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
+  const toward = (v, on, k) => { const t = on ? 1 : 0; return Math.abs(t - v) < k ? t : v + Math.sign(t - v) * k; };
+  let last = performance.now(), slow = 0, frames = 0;
+  function frame(now) {
+    const raw = (now - last) / 1000, dt = Math.min(params.has('still') ? 1 : .05, raw); last = now;
+    if (!calm) shared.time.value += dt;
+    // baja la resolución si el equipo no llega
+    if (!document.hidden && raw < .5) { slow += raw; if (++frames === 50) { const ms = slow * 20; if (ms > 34 && dpr > .8 && !params.has('still')) { dpr = Math.max(.8, dpr * .8); layout(); } slow = frames = 0; } }
+    const k = calm ? 1 : dt; S.night = toward(S.night, S.toNight, k * .9); S.clay = toward(S.clay, S.toClay, k * 1.8);
+    const d0 = S.door; S.door = toward(S.door, S.toDoor, k * .6); S.wipe = Math.min(1, S.wipe + k / 1.15);
+    const active = S.mode === ALL ? worlds : S.wipe < 1 ? [worlds[S.prev], worlds[S.mode]] : [worlds[S.mode]];
+    if (d0 !== S.door) worlds.forEach((w) => { if (w) w.sun.shadow.needsUpdate = true; });
+    shared.clay.value = S.clay;
+    active.forEach((w) => w.update(shared.time.value, S.night, S.clay, ease(S.door)));
+    controls.update(dt);
+    if (S.mode === ALL) { renderer.setViewport(0, 0, W, H); renderer.setScissor(0, 0, W, H); renderer.setClearColor('#0d0c0b'); renderer.clear(); cells.forEach((c, i) => worlds[i] && draw(worlds[i], c, c)); }
+    else if (S.wipe < 1) {
+      const e = ease(S.wipe), x = Math.round(W * (S.dir > 0 ? 1 - e : e)), full = [0, 0, W, H], L = [0, 0, x, H], R = [x, 0, W - x, H];
+      if (x > 0) draw(worlds[S.dir > 0 ? S.prev : S.mode], full, L); if (x < W) draw(worlds[S.dir > 0 ? S.mode : S.prev], full, R);
+      $('#wipe').style.cssText = `opacity:1;transform:translateX(${x}px)`;
+    } else { $('#wipe').style.opacity = 0; draw(worlds[S.mode], cells[0], cells[0]); }
+    requestAnimationFrame(frame);
+  }
+  const h = location.hash.slice(1), i0 = h === 'todas' ? ALL : Math.max(0, FACTIONS.findIndex((f) => f.id === h));
+  await select(i0, true); if (params.has('noche')) night(); if (params.has('modelo')) clay(); if (params.has('puerta')) door();
+  if (params.has('cam')) { const c = params.get('cam').split(',').map(Number); if (c.length === 3 && c.every(Number.isFinite)) camera.position.set(...c); }
+  requestAnimationFrame((t) => { last = t; frame(t); document.body.classList.add('ready'); if (!params.has('still')) wake(); });
+  if (!params.has('still')) for (let i = 0; i < ALL; i++) { await new Promise((r) => setTimeout(r, 700)); await ensure(i).catch(console.error); }
+}
+
+start().catch((e) => { console.error(e); document.body.classList.add('failed'); $('#load p').textContent = /webgl/i.test(e.message) ? 'Este navegador no puede mostrar gráficos 3D (WebGL).' : 'No se pudo cargar la escena. Recarga la página.'; });
