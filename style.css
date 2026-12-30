@@ -1,4 +1,4 @@
-@font-face{font-family:"Grenze Gotisch";src:url(fonts/grenze-gotisch.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Grenze Gotisch";src:url(fonts/grenze-gotisch.woff2) format("woff2");font-weight:500 600;font-display:swap}
 @font-face{font-family:Grenze;src:url(fonts/grenze-600.woff2) format("woff2");font-weight:600;font-display:swap}
 :root{--ui:#c9c184;--bone:#f3ecdc;--pitch:#14110e;color-scheme:dark}
 *{box-sizing:border-box;margin:0}
@@ -27,7 +27,7 @@ header.in p{animation-delay:.12s}
 
 #tools{position:fixed;right:max(20px,env(safe-area-inset-right));bottom:max(24px,env(safe-area-inset-bottom));display:flex;gap:2px;background:rgb(20 17 14/.82);padding:4px;border-radius:4px}
 #tools button{min-height:44px;padding:0 16px;border-radius:2px;white-space:nowrap;transition:background .2s,color .2s}
-#tools button:hover{background:rgb(243 236 220/.12)}
+#tools button:not(.on):hover{background:rgb(243 236 220/.12)}
 #tools button[aria-pressed=true],#tools .on{background:var(--ui);color:var(--pitch)}
 
 #tags{display:none}

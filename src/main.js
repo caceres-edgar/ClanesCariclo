@@ -1,9 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FACTIONS } from './factions.js';
-import { buildFortress } from './model.js';
-import { makeTextures, shared } from './materials.js';
-import { buildWorld } from './world.js';
+import { loadWorld, shared } from './scene.js';
 
 const $ = (s) => document.querySelector(s), root = document.documentElement;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, touch = matchMedia('(pointer: coarse)').matches;
@@ -14,26 +12,21 @@ async function start() {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.setScissorTest(true);
-  const maxDpr = Math.min(devicePixelRatio, touch ? 1.6 : 2); let dpr = maxDpr;
+  const maxDpr = Math.min(devicePixelRatio, touch ? 1.5 : 1.75); let dpr = maxDpr;
 
   // Cámara isométrica: proyección ortográfica, a 45° y desde arriba.
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 400), AIM = new THREE.Vector3(0, 0, 0), ELEV = 47 * Math.PI / 180;
   const orbit = (az, el = ELEV) => camera.position.setFromSphericalCoords(150, Math.PI / 2 - el, az).add(controls.target);
   const controls = new OrbitControls(camera, canvas);
   controls.target.copy(AIM); orbit(Math.PI / 4); controls.enableDamping = true; controls.dampingFactor = .09; controls.rotateSpeed = .55; controls.zoomSpeed = 1.1;
-  controls.minZoom = .8; controls.maxZoom = 4.5; controls.minPolarAngle = .3; controls.maxPolarAngle = 1.2; controls.screenSpacePanning = false; controls.zoomToCursor = true;
+  controls.minZoom = .8; controls.maxZoom = 3.4; controls.minPolarAngle = .5; controls.maxPolarAngle = 1.01; controls.screenSpacePanning = false; controls.zoomToCursor = true;
   controls.addEventListener('change', () => { const t = controls.target, d = t.clone(); t.x = Math.max(-20, Math.min(20, t.x)); t.z = Math.max(-20, Math.min(20, t.z)); t.y = AIM.y; camera.position.add(t.clone().sub(d)); });
   let spin = null; const turn = () => { const az = spin ? spin.to : Math.round((controls.getAzimuthalAngle() - Math.PI / 4) / (Math.PI / 2)) * Math.PI / 2 + Math.PI / 4; spin = { from: controls.getAzimuthalAngle(), to: az + Math.PI / 2, el: Math.PI / 2 - controls.getPolarAngle(), t: 0 }; if (spin.to - spin.from > Math.PI * 1.5) spin.from += Math.PI * 2; };
 
   // Cada facción se carga por separado: primero la visible, luego el resto en segundo plano.
-  const bar = $('#load i'), aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy()), pmrem = new THREE.PMREMGenerator(renderer);
-  const ALL = FACTIONS.length, worlds = Array(ALL).fill(null), pending = [], forts = {};
+  const bar = $('#load i'), ALL = FACTIONS.length, worlds = Array(ALL).fill(null), pending = [];
   const build = async (i) => {
-    const f = FACTIONS[i], manager = new THREE.LoadingManager(); let failed = 0, tex;
-    manager.onProgress = (_, a, b) => { bar.style.transform = `scaleX(${a / b * .9})`; }; manager.onError = () => { failed++; };
-    await new Promise((r) => { manager.onLoad = r; tex = makeTextures(f, new THREE.TextureLoader(manager), aniso); });
-    if (failed) { pending[i] = null; throw new Error(`${failed} texturas no cargaron`); }
-    const w = buildWorld(f, forts[!!f.ruin] ??= buildFortress(!!f.ruin), tex, pmrem, 101 + i * 37);
+    let n = 0; const w = await loadWorld(FACTIONS[i], 101 + i * 37, () => { bar.style.transform = `scaleX(${++n / 4 * .95})`; }).catch((e) => { pending[i] = null; throw e; });
     w.update(0, 0, 0, 0); if (!params.has('still')) await renderer.compileAsync(w.scene, camera);
     return (worlds[i] = w);
   };
@@ -76,15 +69,16 @@ async function start() {
 
   // clic en la puerta (sin arrastrar)
   const ray = new THREE.Raycaster(), ptr = new THREE.Vector2(); let down = null;
-  const hit = (e) => {
+  const hit = (e, quick) => {
     const x = e.clientX, y = H - e.clientY, i = cells.findIndex((c) => x >= c[0] && x <= c[0] + c[2] && y >= c[1] && y <= c[1] + c[3]); if (i < 0) return false;
-    const c = cells[i], w = worlds[S.mode === ALL ? i : S.mode]; aim(c[2], c[3]); ptr.set((x - c[0]) / c[2] * 2 - 1, (y - c[1]) / c[3] * 2 - 1); ray.setFromCamera(ptr, camera);
-    const h = ray.intersectObject(w.building, true)[0]; return !!h?.object.userData.door;
+    const c = cells[i], w = worlds[S.mode === ALL ? i : S.mode]; aim(c[2], c[3]); camera.updateMatrixWorld(); ptr.set((x - c[0]) / c[2] * 2 - 1, (y - c[1]) / c[3] * 2 - 1); ray.setFromCamera(ptr, camera);
+    const d = ray.intersectObject(w.gate, false)[0]; if (!d || quick) return !!d;
+    const s = ray.intersectObject(w.solid, false)[0]; return !s || s.distance > d.distance - 2;
   };
   canvas.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; spin = null; });
   $('#turn').addEventListener('click', turn);
   canvas.addEventListener('pointerup', (e) => { if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 6 && hit(e)) door(); down = null; });
-  let hov = 0; canvas.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && !e.buttons && performance.now() - hov > 90) { hov = performance.now(); canvas.style.cursor = hit(e) ? 'pointer' : ''; } });
+  let hov = 0; canvas.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && !e.buttons && performance.now() - hov > 90) { hov = performance.now(); canvas.style.cursor = hit(e, true) ? 'pointer' : ''; } });
 
   function aim(w, h) { // encuadra el terreno completo en cualquier proporción
     const a = w / h, H2 = Math.max(31, (a < 1 ? 31 : 41) / a);
@@ -98,16 +92,21 @@ async function start() {
   }
   const ease = (x) => x < .5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
   const toward = (v, on, k) => { const t = on ? 1 : 0; return Math.abs(t - v) < k ? t : v + Math.sign(t - v) * k; };
-  let last = performance.now(), slow = 0, frames = 0;
+  let last = performance.now(), slow = 0, frames = 0, awake = 0, sig = '';
+  const poke = () => { awake = performance.now() + 600; }; for (const e of ['pointerdown', 'pointermove', 'wheel', 'click', 'keydown', 'resize']) addEventListener(e, (q) => { if (e !== 'pointermove' || q.buttons) poke(); }, { passive: true });
   function frame(now) {
+    requestAnimationFrame(frame);
+    // En reposo basta con 30 imágenes por segundo; al tocar o cambiar algo, todas las que dé la pantalla.
+    const busy = now < awake || spin || S.wipe < 1 || S.night !== +S.toNight || S.clay !== +S.toClay || S.door !== +S.toDoor;
+    if (!busy && now - last < (calm ? 1e9 : 31)) { const c = S.mode + '|' + W + '|' + H + '|' + worlds.filter(Boolean).length; if (c === sig) return; sig = c; }
     const raw = (now - last) / 1000, dt = Math.min(params.has('still') ? 1 : .05, raw); last = now;
     if (!calm) shared.time.value += dt;
     // baja la resolución si el equipo no llega
-    if (!document.hidden && raw < .5) { slow += raw; if (++frames === 50) { const ms = slow * 20; if (ms > 34 && dpr > .8 && !params.has('still')) { dpr = Math.max(.8, dpr * .8); layout(); } slow = frames = 0; } }
+    if (raw < .5) { slow += raw; if (++frames === 40) { const ms = slow * 25; if (ms > 40 && dpr > .8 && !params.has('still')) { dpr = Math.max(.8, dpr * .8); layout(); } slow = frames = 0; } }
     const k = calm ? 1 : dt; S.night = toward(S.night, S.toNight, k * .9); S.clay = toward(S.clay, S.toClay, k * 1.8);
     const d0 = S.door; S.door = toward(S.door, S.toDoor, k * .6); S.wipe = Math.min(1, S.wipe + k / 1.15);
     const active = S.mode === ALL ? worlds : S.wipe < 1 ? [worlds[S.prev], worlds[S.mode]] : [worlds[S.mode]];
-    if (d0 !== S.door) worlds.forEach((w) => { if (w) w.sun.shadow.needsUpdate = true; });
+    if (d0 !== S.door && S.door === +S.toDoor) worlds.forEach((w) => { if (w) w.sun.shadow.needsUpdate = true; });
     shared.clay.value = S.clay;
     active.forEach((w) => w.update(shared.time.value, S.night, S.clay, ease(S.door)));
     if (spin) { spin.t = Math.min(1, spin.t + k / .7); orbit(spin.from + (spin.to - spin.from) * ease(spin.t), spin.el); if (spin.t === 1) spin = null; }
@@ -118,12 +117,11 @@ async function start() {
       if (x > 0) draw(worlds[S.dir > 0 ? S.prev : S.mode], full, L); if (x < W) draw(worlds[S.dir > 0 ? S.mode : S.prev], full, R);
       $('#wipe').style.cssText = `opacity:1;transform:translateX(${x}px)`;
     } else { $('#wipe').style.opacity = 0; draw(worlds[S.mode], cells[0], cells[0]); }
-    requestAnimationFrame(frame);
   }
   const h = location.hash.slice(1), i0 = h === 'todas' ? ALL : Math.max(0, FACTIONS.findIndex((f) => f.id === h));
   await select(i0, true); if (params.has('noche')) night(); if (params.has('modelo')) clay(); if (params.has('puerta')) door();
-  if (params.has('zoom')) camera.zoom = Math.min(4.5, Math.max(.8, +params.get('zoom') || 1)); if (params.has('giro')) orbit((45 + (+params.get('giro') || 0)) * Math.PI / 180);
-  requestAnimationFrame((t) => { last = t; frame(t); document.body.classList.add('ready'); });
+  if (params.has('zoom')) camera.zoom = Math.min(3.4, Math.max(.8, +params.get('zoom') || 1)); if (params.has('giro')) orbit((45 + (+params.get('giro') || 0)) * Math.PI / 180);
+  poke(); requestAnimationFrame((t) => { last = t - 40; frame(t); document.body.classList.add('ready'); });
   if (!params.has('still')) for (let i = 0; i < ALL; i++) { await new Promise((r) => setTimeout(r, 700)); await ensure(i).catch(console.error); }
 }
 

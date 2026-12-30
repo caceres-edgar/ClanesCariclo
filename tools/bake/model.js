@@ -54,7 +54,7 @@ const cell = (a, b) => { const s = Math.sin(a * 91.7 + b * 47.3) * 9631.7; retur
 const HITS = [[-12.5, 13.5, .9, 2.6, .92], [13.5, -3, .8, 2.2, 1.35], [-13, -7, 2.6, 2, 1.05], [-3.5, -7.5, 5.4, 1.2, .95], [13, -13, 5.6, .5, .8], [-7.6, 4.6, 1.6, .8, .9]];
 export function ruinHeight(x, z) {
   let h = 40; for (const [a, b, y, r, m] of HITS) h = Math.min(h, y + Math.max(0, Math.hypot(x - a, z - b) - r) * m);
-  return h + (cell(Math.floor(x / .55), Math.floor(z / .55)) - .5) * 1.1;
+  return h + (cell(Math.floor(x / .75), Math.floor(z / .75)) - .5) * 1.1;
 }
 
 class Builder {
@@ -79,11 +79,11 @@ class Builder {
   stand(x, z) { const p = V(x, 0, z); if (this.xf) p.applyMatrix4(this.xf); return ruinHeight(p.x, p.z); }
   // Muro dentado: columnas de sillares con la altura que sobrevivió.
   jagged(slot, x0, x1, z0, z1, H, bottom = () => 0, warp = null) {
-    const nx = Math.max(1, Math.round((x1 - x0) / .55)), nz = Math.max(1, Math.round((z1 - z0) / .55)), dx = (x1 - x0) / nx, dz = (z1 - z0) / nz;
+    const nx = Math.max(1, Math.round((x1 - x0) / .75)), nz = Math.max(1, Math.round((z1 - z0) / .75)), dx = (x1 - x0) / nx, dz = (z1 - z0) / nz;
     const hs = Array.from({ length: nx }, (_, i) => Array.from({ length: nz }, (_, j) => Math.min(H, this.stand(x0 + (i + .5) * dx, z0 + (j + .5) * dz))));
     for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
       const lo = Math.max(bottom(x0 + i * dx), bottom(x0 + (i + 1) * dx)), h = hs[i][j]; if (h - lo < .15) continue;
-      const g = new THREE.BoxGeometry(dx, h - lo, dz, 1, 5, 1).translate(x0 + (i + .5) * dx, (h + lo) / 2, z0 + (j + .5) * dz);
+      const g = new THREE.BoxGeometry(dx, h - lo, dz, 1, warp ? 2 : 1, 1).translate(x0 + (i + .5) * dx, (h + lo) / 2, z0 + (j + .5) * dz);
       if (warp) { const p = g.attributes.position; for (let k = 0; k < p.count; k++) { const q = warp(p.getX(k), p.getY(k), p.getZ(k)); p.setXYZ(k, ...q); } }
       this.solid(slot, g);
     }
@@ -113,11 +113,11 @@ class Builder {
   strut(slot, a, b, t, r = 0) {
     const d = b.clone().sub(a), L = d.length();
     if (this.ruin && L > 1.9) { const n = Math.ceil(L / 1.1); for (let i = 0; i < n; i++) this.strut(slot, a.clone().addScaledVector(d, i / n), a.clone().addScaledVector(d, (i + 1) / n), t, r); return this; }
-    const g = r ? this.#round(new THREE.CylinderGeometry(t * r, t, L, 9)) : grainUV(new THREE.BoxGeometry(t, L, t), 1);
+    const g = r ? this.#round(new THREE.CylinderGeometry(t * r, t, L, t > .25 ? 6 : 4, 1, true)) : grainUV(new THREE.BoxGeometry(t, L, t), 1);
     return this.#place(slot, g, a, b, d);
   }
   #round(s) { // conserva normales suaves, UV por perímetro
-    const g = s.toNonIndexed(), p = g.attributes.position, uv = g.attributes.uv, per = Math.PI * 2 * s.parameters.radiusBottom, o = rnd() * 7;
+    const g = s.toNonIndexed(), p = g.attributes.position, uv = g.attributes.uv, per = Math.PI * 2 * (s.parameters.radiusBottom ?? s.parameters.radius), o = rnd() * 7;
     for (let i = 0; i < p.count; i++) uv.setXY(i, uv.getX(i) * per + o, p.getY(i) + o);
     return g;
   }
@@ -126,8 +126,8 @@ class Builder {
     return this.add(slot, g.applyMatrix4(M.compose(a.clone().add(b).multiplyScalar(.5), Q, V(1, 1, 1))));
   }
   stake(x, y, z, h, r) {
-    const tilt = (rnd() - .5) * .05, g = this.#round(new THREE.CylinderGeometry(r, r, h, 7));
-    const c = this.#round(new THREE.CylinderGeometry(.015, r, r * 2.6, 7)).translate(0, h / 2 + r * 1.3, 0);
+    const tilt = (rnd() - .5) * .05, g = this.#round(new THREE.CylinderGeometry(r, r, h, 4, 1, true));
+    const c = this.#round(new THREE.ConeGeometry(r, r * 2.6, 4, 1, true)).translate(0, h / 2 + r * 1.3, 0);
     for (const q of [g, c]) this.add('beam', q.applyMatrix4(M.compose(V(x, y + h / 2, z), Q.setFromEuler(E.set(0, rnd() * 6, tilt)), V(1, 1, 1))));
   }
   merged() {
@@ -143,7 +143,7 @@ function hip(b, x, z, R, ry, rh) {
   const slope = Math.hypot(R / 2, rh);
   for (let i = 0; i < 4; i++) {
     const g = new THREE.BufferGeometry();
-    const N = 10, pos = [], uv = [];
+    const N = 3, pos = [], uv = [];
     for (let r = 0; r < N; r++) { // cada hilada vuela un poco sobre la siguiente
       const t0 = r / N, t1 = (r + 1) / N, w0 = R / 2 * (1 - t0), w1 = R / 2 * (1 - t1), sag = (t) => -Math.sin(t * Math.PI) * .16;
       const y0 = ry + rh * t0 + sag(t0) + .07, y1 = ry + rh * t1 + sag(t1);
@@ -214,17 +214,13 @@ function tower(b, x, z, w, H, big) {
     b.box('beam', .2, post, .2, x, f + post / 2, z + k * e); b.box('beam', .2, post, .2, x + k * e, f + post / 2, z);
     for (const y of [1.1, .1]) { b.box('beam', e * 2, .15, .2, x, f + y, z + k * e); b.box('beam', .2, .15, e * 2, x + k * e, f + y, z); }
     b.box('beam', P + .5, .3, .3, x, f + post, z + k * e); b.box('beam', .3, .3, P + .5, x + k * e, f + post + .02, z);
-    const n = Math.round(e * 2 / .3);
-    for (let i = 0; i < n; i++) {
-      const q = -e + (i + .5) * (e * 2 / n), hh = .95 + (rnd() - .5) * .07;
-      b.box('plank', .27, hh, .07, x + q, f + .58, z + k * (e + .06)); b.box('plank', .07, hh, .27, x + k * (e + .06), f + .58, z + q);
-    }
+    b.block('plank', e * 2, .95, .1, x, f + .58, z + k * (e + .06)); b.block('plank', .1, .95, e * 2, x + k * (e + .06), f + .58, z);
   }
   const R = P + 1.7, rh = big ? 3.6 : 3, ry = f + post + .1;
   hip(b, x, z, R, ry, rh);
   const tip = ry + rh;
   b.strut('beam', V(x, tip - .3, z), V(x, tip + (big ? 3.1 : 2), z), .09, .6);
-  b.add('iron', new THREE.SphereGeometry(.17, 10, 8).translate(x, tip + (big ? 3.1 : 2), z));
+  b.add('iron', new THREE.SphereGeometry(.17, 5, 3).translate(x, tip + (big ? 3.1 : 2), z));
   return { x, z, tip, R, eave: ry };
 }
 
@@ -239,7 +235,7 @@ function parapet(b, x0, x1, y, zf, zb, skip = []) {
     if (!skip.some((s) => Math.abs(s - x) < .9)) b.strut('beam', V(x, y - 1.25, zf + .02), V(x, y - .1, zf + .62), .2);
     b.box('beam', .18, 1.5, .18, x, y + .95, zf + .5); b.box('beam', .16, 1.15, .16, x, y + .8, zb - .45);
   }
-  for (const h of [.62, 1.05, 1.42]) b.box('beam', L, .13, .1, cx, y + h, zf + .5);
+  for (const h of [.62, 1.3]) b.box('beam', L, .13, .1, cx, y + h, zf + .5);
   for (const h of [.75, 1.3]) b.box('beam', L, .1, .1, cx, y + h, zb - .45);
   const groups = Math.max(2, Math.round(L / 3.1)), gw = L / groups;
   const gaps = [];
@@ -262,33 +258,27 @@ function buttress(b, x, z, w, h, d) {
 
 function guard(b, x, y, z, ry) {
   if (b.ruin) return;
-  const parts = [
-    new THREE.CylinderGeometry(.2, .33, .95, 9).translate(0, .85, 0), new THREE.SphereGeometry(.27, 10, 8).scale(1, .8, .75).translate(0, 1.32, 0),
-    new THREE.SphereGeometry(.155, 10, 8).translate(0, 1.67, 0), new THREE.ConeGeometry(.18, .3, 10).translate(0, 1.84, 0),
-    new THREE.CylinderGeometry(.022, .022, 2.7, 6).translate(.42, 1.35, .1), new THREE.ConeGeometry(.06, .34, 6).translate(.42, 2.85, .1),
-    new THREE.CylinderGeometry(.06, .06, .5, 6).rotateZ(1).translate(.26, 1.2, .08), new THREE.CylinderGeometry(.13, .15, .5, 8).translate(0, .25, 0),
-  ];
+  const parts = [new THREE.ConeGeometry(.36, 1.5, 5, 1, true).translate(0, .75, 0), new THREE.SphereGeometry(.19, 5, 4).translate(0, 1.62, 0), new THREE.CylinderGeometry(.035, .035, 2.9, 3, 1, true).translate(.42, 1.45, .1)];
   for (const g of parts) b.add('iron', g.rotateY(ry).translate(x, y, z));
 }
 
 function doorLeaf(side) {
   const b = new Builder(), R = DIM.archR - .04, S = DIM.spring, arch = (x) => S + Math.sqrt(Math.max(0, R * R - x * x));
   const sh = new THREE.Shape(); sh.moveTo(.02, .06); sh.lineTo(R, .06); sh.lineTo(R, S);
-  for (let i = 1; i <= 16; i++) { const a = i / 16 * Math.PI / 2; sh.lineTo(Math.max(.02, Math.cos(a) * R), S + Math.sin(a) * R); }
+  for (let i = 1; i <= 6; i++) { const a = i / 6 * Math.PI / 2; sh.lineTo(Math.max(.02, Math.cos(a) * R), S + Math.sin(a) * R); }
   b.add('plank', planarUV(new THREE.ExtrudeGeometry(sh, { depth: .2, bevelEnabled: false }).translate(0, 0, -.1)));
   for (const [y, h] of [[.24, .34], [1.75, .2], [3.35, .2], [4.75, .2]]) for (const z of [.13, -.13]) {
     const w = y > S ? Math.sqrt(R * R - (y - S + h / 2) ** 2) : R;
     b.box('iron', w - .02, h, .07, w / 2, y, z);
-    if (z > 0) for (let i = 0; i < 6; i++) b.add('iron', new THREE.SphereGeometry(.055, 7, 5).scale(1, 1, .7).translate(.24 + i * (w - .45) / 5, y, z + .045));
   }
   b.box('iron', .16, S + R - .1, .1, .1, (S + R) / 2, .14);
   const rim = new THREE.Shape(); rim.moveTo(R, .06); rim.lineTo(R, S);
-  for (let i = 1; i <= 16; i++) { const a = i / 16 * Math.PI / 2; rim.lineTo(Math.cos(a) * R, S + Math.sin(a) * R); }
-  for (let i = 16; i >= 0; i--) { const a = i / 16 * Math.PI / 2; rim.lineTo(Math.cos(a) * (R - .17), S + Math.sin(a) * (R - .17)); }
+  for (let i = 1; i <= 6; i++) { const a = i / 6 * Math.PI / 2; rim.lineTo(Math.cos(a) * R, S + Math.sin(a) * R); }
+  for (let i = 6; i >= 0; i--) { const a = i / 6 * Math.PI / 2; rim.lineTo(Math.cos(a) * (R - .17), S + Math.sin(a) * (R - .17)); }
   rim.lineTo(R - .17, .06);
   b.add('iron', planarUV(new THREE.ExtrudeGeometry(rim, { depth: .09, bevelEnabled: false }).translate(0, 0, .09)));
-  b.add('iron', new THREE.TorusGeometry(.2, .035, 8, 20).translate(.46, 2.42, .22));
-  b.add('iron', new THREE.SphereGeometry(.1, 10, 8).translate(.46, 2.62, .17));
+  b.add('iron', new THREE.TorusGeometry(.2, .05, 3, 6).translate(.46, 2.42, .22));
+  b.add('iron', new THREE.SphereGeometry(.1, 4, 3).translate(.46, 2.62, .17));
   const out = b.merged();
   for (const g of Object.values(out)) {
     if (side < 0) { // espejo
@@ -326,7 +316,7 @@ export function buildFortress(ruin = false) {
     const p = V(x, y, z), m = b.xf ?? new THREE.Matrix4(); p.applyMatrix4(m); if (ruin && p.y + .3 > ruinHeight(p.x, p.z)) return;
     const ry = Math.atan2(m.elements[8], m.elements[10]); banners.push([p.x, p.y, p.z, s, ry]);
     b.strut('beam', V(x - 1.02 * s, y, z - .07), V(x + 1.02 * s, y, z - .07), .06, 1);
-    for (const k of [-1, 1]) { b.box('iron', .06, .06, .5, x + k * .7 * s, y, z - .25); b.add('iron', new THREE.SphereGeometry(.1, 8, 6).translate(x + k * 1.05 * s, y, z - .07)); }
+    for (const k of [-1, 1]) { b.box('iron', .06, .06, .5, x + k * .7 * s, y, z - .25); b.add('iron', new THREE.SphereGeometry(.1, 4, 3).translate(x + k * 1.05 * s, y, z - .07)); }
   };
   for (const [x, z] of [[S, S], [-S, S], [S, -S], [-S, -S]]) T.push(tower(b, x, z, 5.2, 8.4, false));
   const keep = tower(b, 0, -4.2, 8, 13.4, true); T.push(keep);
@@ -352,7 +342,7 @@ export function buildFortress(ruin = false) {
   // cuerpo de la puerta
   b.at(0, GZ, 0, () => {
     const s0 = new THREE.Shape(), r = D.archR, W = D.gateHalf; s0.moveTo(-W, 0); s0.lineTo(-r, 0); s0.lineTo(-r, D.spring);
-    for (let i = 1; i < 28; i++) { const a = Math.PI - i / 28 * Math.PI; s0.lineTo(Math.cos(a) * r, D.spring + Math.sin(a) * r); }
+    for (let i = 1; i < 12; i++) { const a = Math.PI - i / 12 * Math.PI; s0.lineTo(Math.cos(a) * r, D.spring + Math.sin(a) * r); }
     s0.lineTo(r, D.spring); s0.lineTo(r, 0); s0.lineTo(W, 0); s0.lineTo(W, D.wallTop); s0.lineTo(-W, D.wallTop);
     const arch = (x) => (Math.abs(x) < r ? D.spring + Math.sqrt(r * r - x * x) + .05 : 0);
     if (ruin) b.jagged('wall', -W, W, zb, 0, D.wallTop, arch);
@@ -367,14 +357,14 @@ export function buildFortress(ruin = false) {
       const px = s * 5.3, pz = 3.1;
       if (!ruin || s > 0) fires.push([px, 1.4, GZ + pz, 1.15]);
       b.block('base', 1.15, .95, 1.15, px, .47, pz); b.block('base', 1.4, .18, 1.4, px, 1.02, pz);
-      for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; b.strut('iron', V(px + Math.cos(a) * .3, 1.14, pz + Math.sin(a) * .3), V(px + Math.cos(a) * .55, 1.78, pz + Math.sin(a) * .55), .05); }
-      for (const [r, y] of [[.36, 1.25], [.46, 1.5], [.55, 1.76]]) b.add('iron', new THREE.TorusGeometry(r, .035, 6, 24).rotateX(Math.PI / 2).translate(px, y, pz));
+      for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; b.strut('iron', V(px + Math.cos(a) * .3, 1.14, pz + Math.sin(a) * .3), V(px + Math.cos(a) * .55, 1.78, pz + Math.sin(a) * .55), .05); }
+      for (const [r, y] of [[.55, 1.76]]) b.add('iron', new THREE.TorusGeometry(r, .05, 3, 8).rotateX(Math.PI / 2).translate(px, y, pz));
     }
-    const N = 15;
+    const N = 11;
     for (let i = 0; i < N; i++) {
-      const key = i === 7, a0 = Math.PI * i / N + .008, a1 = Math.PI * (i + 1) / N - .008, r0 = r - .06, r1 = r + (key ? 1.2 : .92 + (i % 2) * .07);
+      const key = i === 5, a0 = Math.PI * i / N + .008, a1 = Math.PI * (i + 1) / N - .008, r0 = r - .06, r1 = r + (key ? 1.2 : .92 + (i % 2) * .07);
       const s = new THREE.Shape([[r0, a0], [r1, a0], [r1, a1], [r0, a1]].map(([q, a]) => new THREE.Vector2(Math.cos(a) * q, Math.sin(a) * q)));
-      b.add('arch', planarUV(new THREE.ExtrudeGeometry(s, { depth: key ? 1.12 : .92, bevelEnabled: true, bevelSize: .03, bevelThickness: .04, bevelSegments: 1 }).translate(0, D.spring + .12, -.46)));
+      b.add('arch', planarUV(new THREE.ExtrudeGeometry(s, { depth: key ? 1.12 : .92, bevelEnabled: false }).translate(0, D.spring + .12, -.46)));
     }
     b.box('trim', W * 2, .4, .4, 0, 8.35, .1);
     const g = parapet(b, -W, W, D.wallTop, 0, zb, [0]); guard(b, g[0], D.wallTop + .28, -.6, .15); guard(b, g[g.length - 1], D.wallTop + .28, -.6, -.2);
@@ -382,12 +372,12 @@ export function buildFortress(ruin = false) {
 
   // patio
   house(b, 7.4, 1.6, 5.4, 4.2, 2.9, -Math.PI / 2); house(b, -7.6, 4.6, 5, 4, 2.7, Math.PI / 2);
-  for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; b.at(4.2 + Math.cos(a) * .95, 7.6 + Math.sin(a) * .95, -a, () => b.block('arch', .4, .95, .5, 0, .47, 0)); }
-  b.add('dark', new THREE.CylinderGeometry(.8, .8, .1, 16).translate(4.2, .7, 7.6));
+  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; b.at(4.2 + Math.cos(a) * .95, 7.6 + Math.sin(a) * .95, -a, () => b.block('arch', .4, .95, .76, 0, .47, 0)); }
+  b.add('dark', new THREE.CylinderGeometry(.8, .8, .1, 8).translate(4.2, .7, 7.6));
   for (const k of [-1, 1]) b.strut('beam', V(4.2 + k * 1.05, 0, 7.6), V(4.2 + k * 1.05, 2.5, 7.6), .1, 1);
   b.strut('beam', V(3, 2.4, 7.6), V(5.4, 2.4, 7.6), .09, 1);
   for (const [x, z, s, r] of [[-4.2, 8.2, .95, .2], [-5.3, 8.6, .8, .7], [-4.6, 8.4, .6, 1.1], [8.6, 7.8, 1, .4], [9.3, 6.6, .8, .1], [-9.4, -3, .9, .5], [-8.3, -3.6, .75, 1]]) b.box('plank', s, s, s, x, s / 2 + (s === .6 ? .95 : 0), z, 0, r);
-  for (const [x, z] of [[8.8, -4.6], [8.8, -6.1], [7.6, -5.4]]) { b.add('plank', new THREE.CylinderGeometry(.5, .5, 1.2, 12).translate(x, .6, z)); for (const y of [.25, .95]) b.add('iron', new THREE.TorusGeometry(.51, .04, 5, 18).rotateX(Math.PI / 2).translate(x, y, z)); }
+  for (const [x, z] of [[8.8, -4.6], [8.8, -6.1], [7.6, -5.4]]) { b.add('plank', new THREE.CylinderGeometry(.5, .5, 1.2, 7).translate(x, .6, z)); for (const y of [.25, .95]) b.add('iron', new THREE.TorusGeometry(.51, .05, 3, 7).rotateX(Math.PI / 2).translate(x, y, z)); }
 
   const cloth = new THREE.PlaneGeometry(2.12, 3.253, 10, 18).translate(0, .367 - 3.253 / 2, 0);
   const flag = new THREE.PlaneGeometry(4.2, 2.4, 18, 8).translate(2.1, 0, 0), poles = [keep, T[0], T[1]].filter((t) => !ruin || (ruinHeight(t.x, t.z) > t.tip));
